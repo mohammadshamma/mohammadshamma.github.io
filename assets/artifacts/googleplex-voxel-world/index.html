@@ -62,8 +62,7 @@ body{margin:0;background:var(--sky);color:var(--ink);font:14px/1.45 var(--body);
 .dot.many{width:20px;height:20px;margin:-6px 0 0 -6px;border-radius:3px;background:var(--ink);border-color:var(--sky);font:700 10.5px/17px var(--body);color:var(--sky);text-align:center;font-variant-numeric:tabular-nums}
 .lb,.area,.dot{transition:opacity .16s,visibility .16s}
 #labels.snap *{transition:none!important}
-.area.off{transition:none}
-.off{opacity:0!important;visibility:hidden}
+.off{opacity:0!important;visibility:hidden;transition:none}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
 .area{font:700 11.5px/1 var(--display);letter-spacing:.08em;text-transform:uppercase;color:var(--map-ink);
   text-shadow:0 0 2px var(--map-halo),0 0 3px var(--map-halo),0 0 5px var(--map-halo),0 1px 6px var(--map-halo)}
@@ -8073,18 +8072,28 @@ Hooks.onUserMove = () => { showTip('', 0, 0); };
 
 // ---------- label layout ----------
 const order = items.slice().sort((a, b) => (a.tier - b.tier) || ((b.s ? b.s.pri : 0) - (a.s ? a.s.pri : 0)));
-let lastPlaced = [], VW = 1, VH = 1;
-function layout() {
-  const placed = [], ar = app.getBoundingClientRect(), o = {}, cam = World.camera, orbit = Cam.mode === 'orbit';
-  moreBelow($('top'));
-  moreBelow(card);
-  for (const id of ['top', 'card', 'nav', 'hint', 'mhint', 'stick', 'updown']) {
-    const e = $(id);
-    if (e.hidden || (e.classList.contains('gone') && performance.now() - hintT > 650)) continue;
-    const r = e.getBoundingClientRect();
-    if (r.width) placed.push([r.left - ar.left - 6, r.top - ar.top - 6, r.right - ar.left + 6, r.bottom - ar.top + 6]);
+let lastPlaced = [], VW = 1, VH = 1, hudCache = null, hudAt = 0, hadCool = false;
+function layout(now, force) {
+  const placed = [], o = {}, cam = World.camera, orbit = Cam.mode === 'orbit';
+  hadCool = false;
+  if (force) {
+    moreBelow($('top'));
+    moreBelow(card);
   }
-  const hud = placed.slice(), sel = UI.selected, top2 = [sel, hov && hov !== sel ? hov : null].filter(Boolean).map((s) => s.item);
+  if (force || !hudCache || now - hudAt > 200) {
+    hudCache = [];
+    const ar = app.getBoundingClientRect();
+    for (const id of ['top', 'card', 'nav', 'hint', 'mhint', 'stick', 'updown']) {
+      const e = $(id);
+      if (e.hidden || (e.classList.contains('gone') && now - hintT > 650)) continue;
+      const r = e.getBoundingClientRect();
+      if (r.width) hudCache.push([r.left - ar.left - 6, r.top - ar.top - 6, r.right - ar.left + 6, r.bottom - ar.top + 6]);
+    }
+    hudAt = now;
+  }
+  placed.push(...hudCache);
+  order.sort((a, b) => (a.tier - b.tier) || ((b.on ? 1 : 0) - (a.on ? 1 : 0)) || ((b.s ? b.s.pri : 0) - (a.s ? a.s.pri : 0)));
+  const hud = hudCache, sel = UI.selected, top2 = [sel, hov && hov !== sel ? hov : null].filter(Boolean).map((s) => s.item);
   const seq = top2.concat(order.filter((q) => !top2.includes(q))), foc = document.activeElement;
   const qs = find.value.trim() ? new Set(shown) : null, cap = Math.max(8, Math.round(VW * VH / 46000));
   const camDist = orbit ? Cam.o.dist : 120;
@@ -8092,7 +8101,8 @@ function layout() {
   lastPlaced = placed;
   for (const it of seq) {
     const pl = !it.area, s = it.s, mine = pl && (s === sel || s === hov);
-    let show = UI.labels && (it.area ? camDist < it.near && VW >= 420 : active[s.cat] && (!qs || qs.has(s) || s === sel)), x = 0, y = 0;
+    const k = !force && it.on ? 1.08 : 1, kMin = !force && it.on ? 0.92 : 1;
+    let show = UI.labels && (it.area ? camDist < it.near * k && VW >= 420 : active[s.cat] && (!qs || qs.has(s) || s === sel)), x = 0, y = 0;
     if (show) {
       projectPoint(pl ? s.x : it.x, pl ? s.h : it.y, pl ? s.z : it.z, o);
       x = o.sx;
@@ -8102,14 +8112,19 @@ function layout() {
         const d = Math.hypot(cam.position.x - s.x, cam.position.z - s.z);
         // every place may be named, in order of importance, as long as nothing overlaps and the cap is not reached;
         // in fly and walk a place hidden behind a building is not named through it
-        if ((!orbit && d > 260) || (d < s.r * 0.9 && cam.position.y < s.h + 6) || (!orbit && !mine && blockedSight(s.x, s.h, s.z))) show = false;
+        if ((!orbit && d > 260 * k) || (d < s.r * 0.9 * kMin && cam.position.y < s.h + 6) || (!orbit && !mine && blockedSight(s.x, s.h, s.z))) show = false;
       } else if (!orbit && blockedSight(it.x, it.y, it.z)) show = false;
     }
     const vis = show;
+    if (show && !force && !it.on && !mine && it.hideAt && now - it.hideAt < 300) {
+      show = false;
+      hadCool = true;
+    }
     if (show) {
       const w = it.w, h = it.h;
       let l = x - w / 2, t = it.area ? y - h / 2 : y - h - 9;
-      const hit = (q) => placed.some((p) => q < p[2] + 4 && q + w + 4 > p[0] && t < p[3] + 3 && t + h + 3 > p[1]);
+      const px = it.on ? 3 : force ? 4 : 8, py = it.on ? 2 : force ? 3 : 6;
+      const hit = (q) => placed.some((p) => q < p[2] + px && q + w + px > p[0] && t < p[3] + py && t + h + py > p[1]);
       if (mine) {
         // the selected and hovered places always keep their label: it is nudged clear of the panel, card and buttons
         l = clamp(l, 4, VW - w - 4);
@@ -8118,32 +8133,61 @@ function layout() {
           if (q[1] - h - 4 > 4) t = q[1] - h - 4;
           else l = Math.min(VW - w - 4, q[2] + 4);
         }
-        it.el.style.setProperty('--lh', clamp(y - t - h, 9, 400) + 'px');
-      } else if (l < 2 || t < 2 || l + w > VW - 2 || t + h > VH - 2 || (pl && nPl >= cap)) show = false;
-      else if (hit(l)) {
-        // try the label to either side of its point before giving up
-        const c = it.area ? undefined : [x - 14, x - w + 14].find((q) => q >= 2 && q + w <= VW - 2 && !hit(q));
-        if (c === undefined) show = false;
-        else l = c;
+        const lh = clamp(y - t - h, 9, 400).toFixed(1) + 'px';
+        if (it.lh !== lh) {
+          it.lh = lh;
+          it.el.style.setProperty('--lh', lh);
+        }
+      } else if (t < 2 || t + h > VH - 2 || (pl && nPl >= cap) || ((it.area || !(it.on && it.slot)) && (l < 2 || l + w > VW - 2))) show = false;
+      else if (it.area) {
+        if (hit(l)) show = false;
+      } else {
+        const slots = [l, x - 14, x - w + 14];
+        if (it.on) {
+          const q = slots[it.slot || 0];
+          if (q < 2 || q + w > VW - 2 || hit(q)) show = false;
+          else l = q;
+        } else {
+          let f = -1;
+          for (let s = 0; s < 3; s++) {
+            const q = slots[s];
+            if (q >= 2 && q + w <= VW - 2 && !hit(q)) {
+              l = q;
+              it.slot = s;
+              f = s;
+              break;
+            }
+          }
+          if (f < 0) show = false;
+        }
       }
       if (show) {
         if (pl) nPl++;
         placed.push([l, t, l + w, t + h]);
         it.rect = [l, t, l + w, t + h];
-        it.el.style.transform = `translate(${Math.round(l)}px,${Math.round(t)}px)`;
-        if (pl) it.el.style.setProperty('--lx', clamp(x - l, 4, w - 4) + 'px');
+        const tr = `translate3d(${l.toFixed(2)}px,${t.toFixed(2)}px,0)`;
+        if (it.tr !== tr) {
+          it.tr = tr;
+          it.el.style.transform = tr;
+        }
+        if (pl) {
+          const lx = clamp(x - l, 4, w - 4).toFixed(1) + 'px';
+          if (it.lx !== lx) {
+            it.lx = lx;
+            it.el.style.setProperty('--lx', lx);
+          }
+        }
       }
     }
     if (pl) {
       const dot = vis && !show && x > 6 && y > 6 && x < VW - 6 && y < VH - 6 && !hud.some((q) => x > q[0] && x < q[2] && y > q[1] && y < q[3]);
       it.dotOn = dot;
-      it.dot.classList.toggle('off', !dot);
       if (dot) {
         it.dx = x;
         it.dy = y;
-        it.dot.style.transform = `translate(${Math.round(x - 4)}px,${Math.round(y - 4)}px)`;
       }
     }
+    if (it.on && !show) it.hideAt = now;
     if (!show && it.el === foc) canvas.focus({ preventScroll: true });
     it.on = show;
     it.el.classList.toggle('off', !show);
@@ -8157,13 +8201,11 @@ function clusterDots() {
     const c = sh.find((q) => Math.abs(q.cx - it.dx) < 22 && Math.abs(q.cy - it.dy) < 22);
     if (!find.value.trim() && near(it.dx, it.dy) && !c) {
       it.dotOn = false;
-      it.dot.classList.add('off');
     } else if (c) {
       c.m.push(it);
       c.cx += (it.dx - c.cx) / c.m.length;
       c.cy += (it.dy - c.cy) / c.m.length;
       it.dotOn = false;
-      it.dot.classList.add('off');
     } else sh.push({ cx: it.dx, cy: it.dy, m: [it] });
   }
   for (const c of sh) {
@@ -8173,7 +8215,6 @@ function clusterDots() {
     if (n > 1) {
       it.dx = c.cx;
       it.dy = c.cy;
-      it.dot.style.transform = `translate(${Math.round(c.cx - 4)}px,${Math.round(c.cy - 4)}px)`;
     }
     if (it.dn !== n) {
       it.dn = n;
@@ -8184,6 +8225,21 @@ function clusterDots() {
     if (it.dl !== lab) {
       it.dl = lab;
       it.dot.setAttribute('aria-label', lab);
+    }
+  }
+  for (const it of items) {
+    if (!it.dot) continue;
+    const on = !!it.dotOn;
+    if (it.dotVis !== on) {
+      it.dotVis = on;
+      it.dot.classList.toggle('off', !on);
+    }
+    if (on) {
+      const tr = `translate3d(${(it.dx - 4).toFixed(2)}px,${(it.dy - 4).toFixed(2)}px,0)`;
+      if (it.dotTr !== tr) {
+        it.dotTr = tr;
+        it.dot.style.transform = tr;
+      }
     }
   }
 }
@@ -8460,7 +8516,9 @@ function fail(msg) {
   setChrome(false);
   $('reload-btn').focus();
 }
-let onscreen = true, last = 0, clock = 0, lastW = 0, lastH = 0, rafAt = 0, crossAt = 0, camSig = '', layAt = 0, moveAt = 0, needOrder = false;
+let onscreen = true, last = 0, clock = 0, lastW = 0, lastH = 0, rafAt = 0, crossAt = 0, layAt = 0, moveAt = 0, needOrder = false;
+const lastP = new THREE.Vector3(), lastQ = new THREE.Quaternion();
+let lastTop = null, lastAz = '';
 function resize() {
   const [w, h] = stageSize();
   if (w === lastW && h === lastH && !World.resized) return;
@@ -8511,21 +8569,36 @@ function frame(now, manual) {
     World.dirty = false;
     renderer.render(World.scene, World.camera);
     // labels are laid out again only when the camera or the interface has changed
-    const c = World.camera,
-      sig = [c.position.x.toFixed(2), c.position.y.toFixed(2), c.position.z.toFixed(2), c.rotation.x.toFixed(3), c.rotation.y.toFixed(3)].join();
-    if (sig !== camSig) moveAt = now;
-    if ((uiDirty || sig !== camSig) && (uiDirty || now - layAt > 40)) {
-      camSig = sig;
+    const c = World.camera;
+    const moved = lastP.distanceToSquared(c.position) > 1e-8 || 1 - Math.abs(lastQ.dot(c.quaternion)) > 1e-11;
+    if (moved) moveAt = now;
+    if (uiDirty || moved) {
+      const force = uiDirty;
+      lastP.copy(c.position);
+      lastQ.copy(c.quaternion);
       uiDirty = false;
       layAt = now;
-      layout();
+      layout(now, force);
       clusterDots();
       needOrder = true;
       const top = Cam.mode === 'orbit' && Cam.o.pitch > 1.2;
-      $('tilt').textContent = top ? '3D' : '2D';
-      $('tilt').title = top ? 'Top-down view (switch to tilted)' : 'Tilted view (switch to top-down)';
-      $('nord').style.transform = `rotate(${Cam.mode === 'orbit' ? Cam.o.yaw : -Cam.f.yaw}rad)`;
+      if (top !== lastTop) {
+        lastTop = top;
+        $('tilt').textContent = top ? '3D' : '2D';
+        $('tilt').title = top ? 'Top-down view (switch to tilted)' : 'Tilted view (switch to top-down)';
+      }
+      const az = `rotate(${(Cam.mode === 'orbit' ? Cam.o.yaw : -Cam.f.yaw).toFixed(4)}rad)`;
+      if (az !== lastAz) {
+        lastAz = az;
+        $('nord').style.transform = az;
+      }
     }
+  }
+  if (hadCool && now - layAt > 320) {
+    layAt = now;
+    layout(now, true);
+    clusterDots();
+    needOrder = true;
   }
   if (needOrder && now - moveAt > 700 && now - layAt > 300) {
     needOrder = false;

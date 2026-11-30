@@ -55,9 +55,8 @@ body{margin:0;background:var(--sky);color:var(--ink);font:14px/1.45 var(--body);
 .dot.many{width:20px;height:20px;margin:-6px 0 0 -6px;border-radius:3px;background:var(--ink);border-color:var(--sky);font:700 10.5px/17px var(--body);color:var(--sky);text-align:center;font-variant-numeric:tabular-nums}
 .lb,.area,.hwy,.dot{transition:opacity .16s,visibility .16s}
 #labels.snap *{transition:none!important}
-.hwy.off,.area.off{transition:none}
 .hwy{min-width:22px;text-align:center;box-sizing:border-box}
-.off{opacity:0!important;visibility:hidden}
+.off{opacity:0!important;visibility:hidden;transition:none}
 .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .area{font:700 13px/1 var(--display);letter-spacing:.08em;color:var(--map-ink);
   text-shadow:0 0 2px var(--map-halo),0 0 3px var(--map-halo),0 0 5px var(--map-halo),0 1px 6px var(--map-halo)}
@@ -1010,47 +1009,61 @@ function resize(){VW=app.clientWidth||innerWidth;VH=app.clientHeight||innerHeigh
 resize();new ResizeObserver(resize).observe(app);
 
 const v=new THREE.Vector3(),PRI=['Golden Gate Bridge','Googleplex','Apple Park','Salesforce Tower','Stanford University','UC Berkeley','SFO','Meta','Nvidia','Bay Bridge'],pri=it=>{const q=it.L?PRI.indexOf(it.L.n):-1;return q<0?99:q},order=items.slice().sort((a,b)=>(a.tier-b.tier)||(pri(a)-pri(b))),lastP=new THREE.Vector3(),lastQ=new THREE.Quaternion();
-function layout(){
-  const placed=[],ar=app.getBoundingClientRect();
-  for(const id of['top','card','nav','hint']){const e=$(id);if(e.hidden||(e.classList.contains('gone')&&performance.now()-hintT>650))continue;const r=e.getBoundingClientRect();placed.push([r.left-ar.left-6,r.top-ar.top-6,r.right-ar.left+6,r.bottom-ar.top+6])}
-  const hud=placed.slice();
-  order.sort((a,b)=>(a.tier-b.tier)||((b.on?1:0)-(a.on?1:0)));
+let hudCache=null,hudAt=0,hadCool=false,lastTop=null,lastAz='';
+function layout(now,force){
+  hadCool=false;
+  if(force||!hudCache||now-hudAt>200){
+    hudCache=[];const ar=app.getBoundingClientRect();
+    for(const id of['top','card','nav','hint']){const e=$(id);if(e.hidden||(e.classList.contains('gone')&&now-hintT>650))continue;const r=e.getBoundingClientRect();hudCache.push([r.left-ar.left-6,r.top-ar.top-6,r.right-ar.left+6,r.bottom-ar.top+6])}
+    hudAt=now;
+  }
+  const placed=hudCache.slice(),hud=hudCache;
+  order.sort((a,b)=>(a.tier-b.tier)||((b.on?1:0)-(a.on?1:0))||(pri(a)-pri(b)));
   const top2=[sel,hov&&hov!==sel?hov:null].filter(Boolean).map(L=>items[L.i]),seq=[...top2,...order.filter(o=>!top2.includes(o))],foc=document.activeElement;lastPlaced=placed;
   const qs=find.value.trim()?new Set(shown):null,cap=Math.max(8,Math.round(VW*VH/46000)),plR=[];let nPl=0;
-  for(const it of seq){const pl=!it.area;let show=it.area||(active[it.L.c]&&(!qs||qs.has(it.L)||it.L===sel)),far=false,x=0,y=0;
+  for(const it of seq){const pl=!it.area,k=!force&&it.on?1.08:1,kMin=!force&&it.on?.92:1;let show=it.area||(active[it.L.c]&&(!qs||qs.has(it.L)||it.L===sel)),far=false,x=0,y=0;
     if(show){const d=camera.position.distanceTo(it.pos);
-      if(pl&&!qs&&it.L!==sel&&it.L!==hov&&!(touring&&STOPS.includes(it.L))&&((it.tier===2&&d>(small()?260:400))||(it.tier===3&&d>(small()?120:230))))far=true;
-      if(it.area&&(d<45||(it.hwy&&(d>330||d<60))||(!it.hwy&&!it.major&&d>400)))show=false}
+      if(pl&&!qs&&it.L!==sel&&it.L!==hov&&!(touring&&STOPS.includes(it.L))&&((it.tier===2&&d>(small()?260:400)*k)||(it.tier===3&&d>(small()?120:230)*k)))far=true;
+      if(it.area&&(d<45*kMin||(it.hwy&&(d>330*k||d<60*kMin))||(!it.hwy&&!it.major&&d>400*k)))show=false}
     if(show){v.copy(it.pos).project(camera);if(v.z>1||v.z<-1){show=false}else{x=(v.x*.5+.5)*VW;y=(-v.y*.5+.5)*VH}}
     if(show&&!it.area&&it.L!==sel&&it.L!==hov&&occluded(it.pos))show=false;
     const vis=show;if(far)show=false;
-    if(show){const w=it.w,h=it.h,isSel=!it.area&&(it.L===sel||it.L===hov);let l=x-w/2,t=it.area?y-h/2:y-h-9;
+    const isSel=!it.area&&(it.L===sel||it.L===hov);
+    if(show&&!force&&!it.on&&!isSel&&it.hideAt&&now-it.hideAt<300){show=false;hadCool=true}
+    if(show){const w=it.w,h=it.h;let l=x-w/2,t=it.area?y-h/2:y-h-9;
       if(isSel){l=Math.max(4,Math.min(VW-w-4,l));t=Math.max(4,Math.min(VH-h-4,t));for(const q of placed)if(l<q[2]&&l+w>q[0]&&t<q[3]&&t+h>q[1]){if(q[1]-h-4>4)t=q[1]-h-4;else l=Math.min(VW-w-4,q[2]+4)}}
-      else if(l<2||t<2||l+w>VW-2||t+h>VH-2||(pl&&nPl>=cap))show=false;
+      else if(t<2||t+h>VH-2||(pl&&nPl>=cap)||((it.area||!(it.on&&it.slot))&&(l<2||l+w>VW-2)))show=false;
       if(show&&pl&&!isSel&&it.tier===3&&!qs){let nb=0;for(const q of plR)if(Math.abs((q[0]+q[2])/2-x)<95&&Math.abs((q[1]+q[3])/2-(t+h/2))<46)nb++;if(nb>=3)show=false}   // too many names hide the map: the rest stay as dots
-      if(show&&!isSel){const hit=q=>{for(const p of placed)if(q<p[2]+4&&q+w+4>p[0]&&t<p[3]+3&&t+h+3>p[1])return true;return false};
-        if(hit(l)){if(it.area)show=false;else{const c=[x-14,x-w+14].find(q=>q>=2&&q+w<=VW-2&&!hit(q));if(c===undefined)show=false;else l=c}}}
-      if(show&&isSel){v.set(it.L.x,it.L.gy,it.L.z).project(camera);const gy=(-v.y*.5+.5)*VH,gx2=(v.x*.5+.5)*VW;{const rp0=Math.max(14,(it.L.r||3)*VH/(.728*camera.position.distanceTo(it.pos))*.8),t2=gy-rp0*.45-h-8;if(it.L===sel&&t2<t&&t2>4){t=t2;it.el.style.transform=`translate(${Math.round(l)}px,${Math.round(t)}px)`}}it.el.style.setProperty('--lh',Math.max(9,Math.min(400,gy-t-h))+'px');
+      if(show&&!isSel){const px=it.on?3:force?4:8,py=it.on?2:force?3:6,hit=q=>{for(const p of placed)if(q<p[2]+px&&q+w+px>p[0]&&t<p[3]+py&&t+h+py>p[1])return true;return false};
+        if(it.area){if(hit(l))show=false}
+        else{const slots=[l,x-14,x-w+14];
+          if(it.on){const q=slots[it.slot||0];if(q<2||q+w>VW-2||hit(q))show=false;else l=q}
+          else{let f=-1;for(let s=0;s<3;s++){const q=slots[s];if(q>=2&&q+w<=VW-2&&!hit(q)){l=q;it.slot=s;f=s;break}}if(f<0)show=false}}}
+      if(show&&isSel){v.set(it.L.x,it.L.gy,it.L.z).project(camera);const gy=(-v.y*.5+.5)*VH,gx2=(v.x*.5+.5)*VW;{const rp0=Math.max(14,(it.L.r||3)*VH/(.728*camera.position.distanceTo(it.pos))*.8),t2=gy-rp0*.45-h-8;if(it.L===sel&&t2<t&&t2>4)t=t2}const lh=Math.max(9,Math.min(400,gy-t-h)).toFixed(1)+'px';if(it.lh!==lh){it.lh=lh;it.el.style.setProperty('--lh',lh)}
         if(it.L===sel){const rp=Math.max(14,(it.L.r||3)*VH/(.728*camera.position.distanceTo(it.pos))*.8);placed.push([gx2-rp,t+h+2,gx2+rp,gy+rp*.4])}}
-      if(show){if(pl){nPl++;plR.push([l,t,l+w,t+h])}placed.push([l,t,l+w,t+h]);it.rect=[l,t,l+w,t+h];it.el.style.transform=`translate(${Math.round(l)}px,${Math.round(t)}px)`;if(!it.area)it.el.style.setProperty('--lx',Math.max(4,Math.min(w-4,x-l))+'px')}}
+      if(show){if(pl){nPl++;plR.push([l,t,l+w,t+h])}placed.push([l,t,l+w,t+h]);it.rect=[l,t,l+w,t+h];const tr=`translate3d(${l.toFixed(2)}px,${t.toFixed(2)}px,0)`;if(it.tr!==tr){it.tr=tr;it.el.style.transform=tr}if(!it.area){const lx=Math.max(4,Math.min(w-4,x-l)).toFixed(1)+'px';if(it.lx!==lx){it.lx=lx;it.el.style.setProperty('--lx',lx)}}}}
     if(pl){let dot=vis&&!show&&x>6&&y>6&&x<VW-6&&y<VH-6;if(dot)for(const q of hud)if(x>q[0]&&x<q[2]&&y>q[1]&&y<q[3]){dot=false;break}
-      it.dotOn=dot;it.dot.classList.toggle('off',!dot);if(dot){it.dx=x;it.dy=y;it.dot.style.transform=`translate(${Math.round(x-4)}px,${Math.round(y-4)}px)`}}
+      it.dotOn=dot;if(dot){it.dx=x;it.dy=y}}
+    if(it.on&&!show)it.hideAt=now;
     if(!show&&it.el===foc)canvas.focus({preventScroll:true});
     it.on=show;it.el.classList.toggle('off',!show)}}
 let lastMove=0,lastDraw=0,lastLay=0,slowT=0,slowN=0,needOrder=true;
 // Once the view settles, put the label buttons in reading order so Tab moves across the map top to bottom, left to right.
-function tabOrder(){needOrder=false;writeHash();if(labels.contains(document.activeElement))return;items.filter(it=>it.L&&((it.on&&it.rect)||it.dotOn)).map(it=>it.on&&it.rect?[it.rect[1],it.rect[0],it.el]:[it.dy,it.dx,it.dot]).sort((a,b)=>(Math.round(a[0]/24)-Math.round(b[0]/24))||(a[1]-b[1])).forEach(q=>labels.append(q[2]))}
+function tabOrder(){needOrder=false;writeHash(true);if(labels.contains(document.activeElement))return;items.filter(it=>it.L&&((it.on&&it.rect)||it.dotOn)).map(it=>it.on&&it.rect?[it.rect[1],it.rect[0],it.el]:[it.dy,it.dx,it.dot]).sort((a,b)=>(Math.round(a[0]/24)-Math.round(b[0]/24))||(a[1]-b[1])).forEach(q=>labels.append(q[2]))}
 let lastPlaced=[];
 function dotGo(it){const m=it.n>1&&it.mem?it.mem:null;if(!m){select(it.L,true);return}const c=new THREE.Vector3();let rr=0;m.forEach(q=>c.add(q.pos));c.multiplyScalar(1/m.length);m.forEach(q=>{rr=Math.max(rr,Math.hypot(q.pos.x-c.x,q.pos.z-c.z))});c.y=0;
   if(view().d<=44){select(m[(m.findIndex(q=>q.L===sel)+1)%m.length].L,true);return}flyTo(c,Math.max(36,Math.min(125,rr*2.6+34)));setTimeout(()=>{const f=m.map(q=>q.on?q.el:q.dotOn?q.dot:null).find(Boolean);if(f&&(document.activeElement===canvas||document.activeElement===document.body))f.focus({preventScroll:true})},1700)}
 function clusterDots(){const sh=[],fd=document.activeElement&&document.activeElement.classList.contains('dot')?document.activeElement:null;if(fd)setTimeout(()=>{if(document.activeElement===document.body||fd.classList.contains('off')){const it=items.find(q=>q.dot===fd);(it&&it.on?it.el:canvas).focus({preventScroll:true})}},0);for(const it of items){if(!it.dotOn)continue;
-    if(!find.value.trim()&&lastPlaced.some(q=>it.dx>q[0]-12&&it.dx<q[2]+12&&it.dy>q[1]-12&&it.dy<q[3]+12)){it.dotOn=false;it.dot.classList.add('off');continue}const c=sh.find(q=>Math.abs(q.cx-it.dx)<22&&Math.abs(q.cy-it.dy)<22);
-    if(c){c.m.push(it);c.cx+=(it.dx-c.cx)/c.m.length;c.cy+=(it.dy-c.cy)/c.m.length;it.dotOn=false;it.dot.classList.add('off')}else sh.push({cx:it.dx,cy:it.dy,m:[it]})}
-  for(let again=true;again;){again=false;for(let a=0;a<sh.length&&!again;a++)for(let b=a+1;b<sh.length;b++)if(Math.abs(sh[a].cx-sh[b].cx)<24&&Math.abs(sh[a].cy-sh[b].cy)<24){const A=sh[a],B=sh[b],n=A.m.length+B.m.length;A.cx=(A.cx*A.m.length+B.cx*B.m.length)/n;A.cy=(A.cy*A.m.length+B.cy*B.m.length)/n;B.m[0].dotOn=false;B.m[0].dot.classList.add('off');A.m.push(...B.m);sh.splice(b,1);again=true;break}}
+    if(!find.value.trim()&&lastPlaced.some(q=>it.dx>q[0]-12&&it.dx<q[2]+12&&it.dy>q[1]-12&&it.dy<q[3]+12)){it.dotOn=false;continue}const c=sh.find(q=>Math.abs(q.cx-it.dx)<22&&Math.abs(q.cy-it.dy)<22);
+    if(c){c.m.push(it);c.cx+=(it.dx-c.cx)/c.m.length;c.cy+=(it.dy-c.cy)/c.m.length;it.dotOn=false}else sh.push({cx:it.dx,cy:it.dy,m:[it]})}
+  for(let again=true;again;){again=false;for(let a=0;a<sh.length&&!again;a++)for(let b=a+1;b<sh.length;b++)if(Math.abs(sh[a].cx-sh[b].cx)<24&&Math.abs(sh[a].cy-sh[b].cy)<24){const A=sh[a],B=sh[b],n=A.m.length+B.m.length;A.cx=(A.cx*A.m.length+B.cx*B.m.length)/n;A.cy=(A.cy*A.m.length+B.cy*B.m.length)/n;B.m[0].dotOn=false;A.m.push(...B.m);sh.splice(b,1);again=true;break}}
   for(const c of sh)if(c.m.length>1)for(const q of lastPlaced)if(c.cx>q[0]-12&&c.cx<q[2]+12&&c.cy>q[1]-12&&c.cy<q[3]+12){c.cy=q[3]+14;break}
-  for(const c of sh){const it=c.m[0],n=c.m.length;it.n=n;it.mem=c.m;if(n>1){it.dx=c.cx;it.dy=c.cy;it.dot.style.transform=`translate(${Math.round(c.cx-4)}px,${Math.round(c.cy-4)}px)`}
+  for(const c of sh){const it=c.m[0],n=c.m.length;it.n=n;it.mem=c.m;if(n>1){it.dx=c.cx;it.dy=c.cy}
     if(it.dn!==n){it.dn=n;it.dot.textContent=n>1?n:'';it.dot.classList.toggle('many',n>1)}
-    {const lab=n>1?`${n} places: ${c.m.slice(0,3).map(q=>q.L.n).join(', ')}${n>3?' and more':''}. Zoom in`:it.L.n;if(it.dl!==lab){it.dl=lab;it.dot.setAttribute('aria-label',lab)}}}}
+    {const lab=n>1?`${n} places: ${c.m.slice(0,3).map(q=>q.L.n).join(', ')}${n>3?' and more':''}. Zoom in`:it.L.n;if(it.dl!==lab){it.dl=lab;it.dot.setAttribute('aria-label',lab)}}}
+  for(const it of items){if(!it.dot)continue;
+    if(it.dotVis!==it.dotOn){it.dotVis=it.dotOn;it.dot.classList.toggle('off',!it.dotOn)}
+    if(it.dotOn){const tr=`translate3d(${(it.dx-4).toFixed(2)}px,${(it.dy-4).toFixed(2)}px,0)`;if(it.dotTr!==tr){it.dotTr=tr;it.dot.style.transform=tr}}}}
 function frame(now){
   if(!$('load').hidden)$('load').hidden=true;
   if(fly&&fly.orbit){const u=Math.max(0,Math.min(1,(now-fly.t0)/fly.dur)),e=1-(1-u)*(1-u),f=fly.from,t=fly.to,d=f.d*Math.pow(t.d/f.d,e),az=f.az+(t.az-f.az)*e,el=f.el+(t.el-f.el)*e;
@@ -1064,12 +1077,13 @@ function frame(now){
   {const ci=Math.floor(camera.position.x+NX/2),cj=Math.floor(camera.position.z+NZ/2);if(inGrid(ci,cj)&&camera.position.y<HH[idx(ci,cj)]+2.5)camera.position.y=HH[idx(ci,cj)]+2.5}
   if(!reduce){const t=now/1000;drift(t);sail(t);clouds.position.x=Math.sin(t*.02)*18;shim.material.map.offset.set(t*.012,Math.sin(t*.1)*.05);shim.material.opacity=(.18+.07*Math.sin(t*.7))*Math.max(0,Math.min(1,(460-camera.position.y)/260));if(ring.visible){const s=sel.r*(1+.06*Math.sin(now/300));ring.scale.set(s,1,s)}}
   if(hoverE&&now-hoverT>90){{const hl=labelAt(hoverE),hp=hl||(lastDot?null:pick(hoverE));canvas.style.cursor=hp||lastDot?'pointer':'';if(hov!==hp){dirty=true;if(hov)items[hov.i].el.classList.remove('hov');hov=hp;if(hov)items[hov.i].el.classList.add('hov');tint()}}hoverE=null;hoverT=now}
-  const moved=!lastP.equals(camera.position)||!lastQ.equals(camera.quaternion);
+  const moved=lastP.distanceToSquared(camera.position)>1e-8||1-Math.abs(lastQ.dot(camera.quaternion))>1e-11;
   if(moved||fly)lastMove=now;
   if(now-lastMove<1500||(!reduce&&(now-lastMove<30000||dirty)&&now-lastDraw>(now-lastMove>10000?66:31))||(reduce&&dirty)){   // ambient animation rests after 30 s without input
     if(now-lastMove<1500&&lastDraw&&now>4000&&slowN<90){slowT+=now-lastDraw;if(++slowN===90&&slowT/90>30&&renderer.getPixelRatio()>1){renderer.setPixelRatio(1);resize()}}
     renderer.render(scene,camera);lastDraw=now}
-  if((dirty||moved)&&(dirty||now-lastLay>40)){layout();needOrder=true;lastP.copy(camera.position);lastQ.copy(camera.quaternion);dirty=false;lastLay=now;clusterDots();{const top=view().el>1.2;$('tilt').textContent=top?'3D':'2D';$('tilt').title=top?'Top-down view (switch to tilted)':'Tilted view (switch to top-down)'}$('nord').style.transform=`rotate(${view().az}rad)`}
+  if(dirty||moved){layout(now,dirty);needOrder=true;lastP.copy(camera.position);lastQ.copy(camera.quaternion);dirty=false;lastLay=now;clusterDots();const top=view().el>1.2;if(top!==lastTop){lastTop=top;$('tilt').textContent=top?'3D':'2D';$('tilt').title=top?'Top-down view (switch to tilted)':'Tilted view (switch to top-down)'}const az=`rotate(${view().az.toFixed(4)}rad)`;if(az!==lastAz){lastAz=az;$('nord').style.transform=az}}
+  else if(hadCool&&now-lastLay>320){layout(now,true);needOrder=true;lastLay=now;clusterDots()}
   if(needOrder&&now-lastMove>700&&now-lastLay>300)tabOrder();
   if(!frame.manual)requestAnimationFrame(frame)}
 requestAnimationFrame(frame);
