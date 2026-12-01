@@ -232,10 +232,73 @@ html.has-maximized-artifact {
 
 .artifact-back {
     margin: 0;
+    white-space: nowrap;
 
     a {
         font-weight: $bold-weight;
     }
+}
+
+.artifact-bar-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex-shrink: 0;
+
+    @media (max-width: 400px) {
+        gap: 0.5rem;
+
+        .artifact-max:not(.is-floating) .artifact-max-label {
+            display: none;
+        }
+    }
+}
+
+.artifact-feedback,
+.footer_feedback-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 24px;
+    color: $gray;
+    text-decoration: none;
+    border-radius: 4px;
+
+    &:hover,
+    &:focus-visible {
+        color: $text-link-blue;
+        text-decoration: underline;
+    }
+
+    &:focus:not(:focus-visible) {
+        outline: none;
+    }
+
+    &:focus-visible {
+        outline: 2px solid $text-link-blue;
+        outline-offset: 2px;
+    }
+
+    &[aria-busy="true"] {
+        opacity: 0.6;
+        cursor: progress;
+    }
+}
+
+.artifact-feedback {
+    padding: 0 2px;
+    @include relative-font-size(0.875);
+    line-height: 1.5;
+    white-space: nowrap;
+}
+
+.footer_feedback {
+    margin-top: 0.45rem;
+}
+
+.footer_feedback-link {
+    padding: 2px 6px;
+    font-size: $small-font-size;
 }
 
 // Fallback full-screen toggle for artifacts without their own (see
@@ -439,6 +502,20 @@ html.has-maximized-artifact {
         &:focus-visible {
             border-color: $dark-text-link-blue;
             color: $dark-text-link-blue;
+        }
+    }
+
+    .artifact-feedback,
+    .footer_feedback-link {
+        color: $dark-gray;
+
+        &:hover,
+        &:focus-visible {
+            color: $dark-text-link-blue;
+        }
+
+        &:focus-visible {
+            outline-color: $dark-text-link-blue;
         }
     }
 }

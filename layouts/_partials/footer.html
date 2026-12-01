@@ -1,0 +1,225 @@
+<footer class="footer">
+    <span class="footer_item"> </span>
+    &nbsp;
+
+    <div class="footer_social-icons">
+        {{- partial "socialIcons.html" site.Params.socialIcons -}}
+    </div>
+    <div class="footer_feedback">
+        <a
+            href="https://feedback.negfeed.com/mohammadshamma.github.io"
+            class="footer_feedback-link"
+            data-feedback-trigger="true"
+            data-feedback-route="{{ .RelPermalink }}"
+            rel="noopener noreferrer"
+        >Feedback</a>
+    </div>
+    <small class="footer_copyright">
+        © {{ now.Format "2006" }} {{ .Site.Params.author.name }}.
+        {{ T "footer.disclaimer" | safeHTML }}
+    </small>
+</footer>
+
+{{- if .Site.Params.goToTop -}}
+<a href="#" title="{{ T "footer.go_to_top" }}" id="totop">
+    {{ partial "svgs/arrowUp.svg" (dict "height" 48 "width" 48) . }}
+</a>
+{{- end -}}
+
+<script>
+(() => {
+    "use strict";
+    if (window.__blogFeedbackBound) return;
+    window.__blogFeedbackBound = true;
+
+    const WIDGET_SRC = "https://feedback.negfeed.com/widget.js";
+    const PROJECT_SLUG = "mohammadshamma.github.io";
+    const FALLBACK_URL = "https://feedback.negfeed.com/mohammadshamma.github.io";
+    const LOAD_TIMEOUT_MS = 6000;
+
+    let widgetPromise = null;
+    let isOpening = false;
+
+    const getActiveTheme = () => {
+        const root = document.documentElement;
+        if (root) {
+            if (root.classList.contains("dark")) return "dark";
+            if (root.classList.contains("light")) return "light";
+        }
+        if (typeof window.matchMedia === "function") {
+            try {
+                if (window.matchMedia("(prefers-color-scheme: dark)").matches) {
+                    return "dark";
+                }
+            } catch (_) {}
+        }
+        return "light";
+    };
+
+    const getCurrentRoute = (trigger) => {
+        const path = window.location && typeof window.location.pathname === "string"
+            ? window.location.pathname.trim()
+            : "";
+        if (path.startsWith("/")) return path;
+        const fallbackRoute = trigger.getAttribute("data-feedback-route");
+        if (fallbackRoute && fallbackRoute.startsWith("/")) return fallbackRoute;
+        return "/";
+    };
+
+    const loadWidget = () => {
+        if (window.NegfeedFeedback && typeof window.NegfeedFeedback.open === "function") {
+            return Promise.resolve(window.NegfeedFeedback);
+        }
+        if (widgetPromise) return widgetPromise;
+
+        const container = document.head || document.body || document.documentElement;
+        if (!container) {
+            return Promise.reject(new Error("Missing document container"));
+        }
+
+        let settled = false;
+        const promise = new Promise((resolve, reject) => {
+            const script = document.createElement("script");
+            script.src = WIDGET_SRC;
+            script.async = true;
+            script.crossOrigin = "anonymous";
+            script.referrerPolicy = "no-referrer";
+
+            let timeoutId = null;
+
+            const cleanup = () => {
+                if (timeoutId !== null) {
+                    clearTimeout(timeoutId);
+                    timeoutId = null;
+                }
+                script.removeEventListener("load", onLoad);
+                script.removeEventListener("error", onError);
+            };
+
+            const fail = (reason) => {
+                if (settled) return;
+                settled = true;
+                cleanup();
+                if (script.parentNode) {
+                    script.parentNode.removeChild(script);
+                }
+                if (widgetPromise === promise) {
+                    widgetPromise = null;
+                }
+                reject(reason instanceof Error ? reason : new Error(String(reason)));
+            };
+
+            const onLoad = () => {
+                if (settled) return;
+                const api = window.NegfeedFeedback;
+                if (api && typeof api.open === "function") {
+                    settled = true;
+                    cleanup();
+                    if (widgetPromise === promise) {
+                        widgetPromise = null;
+                    }
+                    resolve(api);
+                    return;
+                }
+                fail(new Error("Feedback widget unavailable"));
+            };
+
+            const onError = () => {
+                fail(new Error("Failed to load feedback widget"));
+            };
+
+            timeoutId = setTimeout(() => {
+                fail(new Error("Timed out loading feedback widget"));
+            }, LOAD_TIMEOUT_MS);
+
+            script.addEventListener("load", onLoad);
+            script.addEventListener("error", onError);
+
+            try {
+                container.appendChild(script);
+            } catch (err) {
+                fail(err);
+            }
+        });
+
+        if (!settled) {
+            widgetPromise = promise;
+        }
+        return promise;
+    };
+
+    const navigateToFallback = (trigger, route, theme) => {
+        const rawHref = trigger.getAttribute("href") || FALLBACK_URL;
+        let targetUrl = rawHref;
+        try {
+            const url = new URL(rawHref, window.location.href);
+            if (route) url.searchParams.set("route", route);
+            if (theme) url.searchParams.set("theme", theme);
+            targetUrl = url.toString();
+        } catch (_) {}
+        window.location.assign(targetUrl);
+    };
+
+    document.addEventListener("click", (event) => {
+        if (
+            event.defaultPrevented ||
+            event.button !== 0 ||
+            event.metaKey ||
+            event.ctrlKey ||
+            event.shiftKey ||
+            event.altKey
+        ) {
+            return;
+        }
+
+        const target = event.target;
+        if (!target || typeof target.closest !== "function") return;
+        const trigger = target.closest("[data-feedback-trigger]");
+        if (!trigger) return;
+
+        event.preventDefault();
+        if (isOpening) return;
+
+        const route = getCurrentRoute(trigger);
+        const theme = getActiveTheme();
+
+        isOpening = true;
+        trigger.setAttribute("aria-busy", "true");
+
+        loadWidget()
+            .then((widget) => {
+                const dialog = widget.open({
+                    project: PROJECT_SLUG,
+                    route,
+                    theme,
+                });
+                trigger.removeAttribute("aria-busy");
+                isOpening = false;
+
+                if (dialog && typeof dialog.addEventListener === "function") {
+                    dialog.addEventListener(
+                        "close",
+                        () => {
+                            window.setTimeout(() => {
+                                const active = document.activeElement;
+                                if (
+                                    typeof trigger.focus === "function" &&
+                                    trigger.isConnected &&
+                                    (!active || active === document.body || active === document.documentElement)
+                                ) {
+                                    trigger.focus();
+                                }
+                            }, 0);
+                        },
+                        { once: true }
+                    );
+                }
+            })
+            .catch(() => {
+                trigger.removeAttribute("aria-busy");
+                isOpening = false;
+                navigateToFallback(trigger, route, theme);
+            });
+    });
+})();
+</script>

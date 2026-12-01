@@ -4,12 +4,21 @@
         <nav class="breadcrumb artifact-back" aria-label="Breadcrumb">
             <a href="{{ .CurrentSection.RelPermalink }}">&larr; All {{ .CurrentSection.Title }}</a>
         </nav>
-        {{- /* Fallback full-screen toggle, shown only for artifacts that do not bring their own. */ -}}
-        <button type="button" id="artifact-max" class="artifact-max" aria-pressed="false" aria-label="Full screen" title="Full screen" hidden>
-            <svg class="artifact-max-on" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            <svg class="artifact-max-off" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            <span class="artifact-max-label">Full screen</span>
-        </button>
+        <div class="artifact-bar-actions">
+            <a
+                href="https://feedback.negfeed.com/mohammadshamma.github.io"
+                class="artifact-feedback"
+                data-feedback-trigger="true"
+                data-feedback-route="{{ .RelPermalink }}"
+                rel="noopener noreferrer"
+            >Feedback</a>
+            {{- /* Fallback full-screen toggle, shown only for artifacts that do not bring their own. */ -}}
+            <button type="button" id="artifact-max" class="artifact-max" aria-pressed="false" aria-label="Full screen" title="Full screen" hidden>
+                <svg class="artifact-max-on" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M2 6V2h4M10 2h4v4M14 10v4h-4M6 14H2v-4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <svg class="artifact-max-off" viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M6 2v4H2M14 6h-4V2M10 14v-4h4M2 10h4v4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span class="artifact-max-label">Full screen</span>
+            </button>
+        </div>
     </div>
     {{- $slug := strings.TrimPrefix "/" .RelPermalink | strings.TrimSuffix "/" -}}
     {{- with resources.Get (printf "%s/index.html" $slug) -}}
@@ -84,6 +93,8 @@
         });
         const backNav = frame.parentElement && frame.parentElement.querySelector(".artifact-back");
         if (backNav) backNav.inert = inert;
+        const feedbackLink = frame.parentElement && frame.parentElement.querySelector(".artifact-feedback");
+        if (feedbackLink) feedbackLink.inert = inert;
     };
 
     const syncHeight = () => {
