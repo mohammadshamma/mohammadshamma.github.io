@@ -586,7 +586,7 @@ const sunDir=new THREE.Vector3(-.7,.82,.45).normalize(),shC=new THREE.Vector3();
 function fitShadow(now,force){const d=camera.position.distanceTo(controls.target),hs=Math.max(70,Math.min(260,d*.95));
   if(!force&&(now-shT<350||(Math.abs(hs-shH)<shH*.12&&controls.target.distanceTo(shC)<shH*.22)))return;
   shH=hs;shT=now;shC.set(Math.round(controls.target.x),0,Math.round(controls.target.z));const c=sun.shadow.camera;c.left=-hs;c.right=hs;c.top=hs;c.bottom=-hs;c.updateProjectionMatrix();
-  sun.target.position.copy(shC);sun.target.updateMatrixWorld();sun.position.copy(shC).addScaledVector(sunDir,520);renderer.shadowMap.needsUpdate=true;dirty=true}
+  sun.target.position.copy(shC);sun.target.updateMatrixWorld();sun.position.copy(shC).addScaledVector(sunDir,520);renderer.shadowMap.needsUpdate=true;needDraw=true}
 scene.add(hemi,sun,sun.target);
 
 // terrain mesh: top face per cell (darkened beside taller neighbours), side faces only where a neighbour is lower
@@ -844,7 +844,7 @@ addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey||(e.target&&e.t
 
 /* ---------- labels and UI ---------- */
 const labels=$('labels'),active={};Object.keys(CATS).forEach(c=>active[c]=true);
-const items=[];let sel=null,dirty=true;
+const items=[];let sel=null,dirty=true,needDraw=false;
 for(const L of P){const el=document.createElement('button');el.className='lb off';el.style.setProperty('--c',`var(--${L.c})`);el.dataset.c=L.c;
   el.innerHTML='<i></i>';el.append(L.n);el.setAttribute('aria-label',`${L.n}, ${CATS[L.c]}`);el.addEventListener('click',e=>select(L,e.detail===0));labels.append(el);
   const dot=document.createElement('button');dot.className='dot off';dot.addEventListener('click',()=>dotGo(items[L.i]));dot.style.setProperty('--c',`var(--${L.c})`);dot.dataset.c=L.c;dot.setAttribute('aria-label',L.n);labels.append(dot);
@@ -1009,16 +1009,16 @@ function resize(){VW=app.clientWidth||innerWidth;VH=app.clientHeight||innerHeigh
 resize();new ResizeObserver(resize).observe(app);
 
 const v=new THREE.Vector3(),PRI=['Golden Gate Bridge','Googleplex','Apple Park','Salesforce Tower','Stanford University','UC Berkeley','SFO','Meta','Nvidia','Bay Bridge'],pri=it=>{const q=it.L?PRI.indexOf(it.L.n):-1;return q<0?99:q},order=items.slice().sort((a,b)=>(a.tier-b.tier)||(pri(a)-pri(b))),lastP=new THREE.Vector3(),lastQ=new THREE.Quaternion();
-let hudCache=null,hudAt=0,hadCool=false,lastTop=null,lastAz='';
-function layout(now,force){
+let hudCache=null,hadCool=false,lastTop=null,lastAz='';
+function layout(now,force,settle){
+  const open=force||settle;
   hadCool=false;
-  if(force||!hudCache||now-hudAt>200){
+  if(force||!hudCache||(hintT&&now-hintT<=750)){
     hudCache=[];const ar=app.getBoundingClientRect();
     for(const id of['top','card','nav','hint']){const e=$(id);if(e.hidden||(e.classList.contains('gone')&&now-hintT>650))continue;const r=e.getBoundingClientRect();hudCache.push([r.left-ar.left-6,r.top-ar.top-6,r.right-ar.left+6,r.bottom-ar.top+6])}
-    hudAt=now;
   }
   const placed=hudCache.slice(),hud=hudCache;
-  order.sort((a,b)=>(a.tier-b.tier)||((b.on?1:0)-(a.on?1:0))||(pri(a)-pri(b)));
+  order.sort((a,b)=>(force?0:(b.on?1:0)-(a.on?1:0))||(a.tier-b.tier)||(pri(a)-pri(b)));
   const top2=[sel,hov&&hov!==sel?hov:null].filter(Boolean).map(L=>items[L.i]),seq=[...top2,...order.filter(o=>!top2.includes(o))],foc=document.activeElement;lastPlaced=placed;
   const qs=find.value.trim()?new Set(shown):null,cap=Math.max(8,Math.round(VW*VH/46000)),plR=[];let nPl=0;
   for(const it of seq){const pl=!it.area,k=!force&&it.on?1.08:1,kMin=!force&&it.on?.92:1;let show=it.area||(active[it.L.c]&&(!qs||qs.has(it.L)||it.L===sel)),far=false,x=0,y=0;
@@ -1029,16 +1029,16 @@ function layout(now,force){
     if(show&&!it.area&&it.L!==sel&&it.L!==hov&&occluded(it.pos))show=false;
     const vis=show;if(far)show=false;
     const isSel=!it.area&&(it.L===sel||it.L===hov);
-    if(show&&!force&&!it.on&&!isSel&&it.hideAt&&now-it.hideAt<300){show=false;hadCool=true}
+    if(show&&!open&&!it.on&&!isSel&&it.hideAt&&now-it.hideAt<650){show=false;hadCool=true}
     if(show){const w=it.w,h=it.h;let l=x-w/2,t=it.area?y-h/2:y-h-9;
       if(isSel){l=Math.max(4,Math.min(VW-w-4,l));t=Math.max(4,Math.min(VH-h-4,t));for(const q of placed)if(l<q[2]&&l+w>q[0]&&t<q[3]&&t+h>q[1]){if(q[1]-h-4>4)t=q[1]-h-4;else l=Math.min(VW-w-4,q[2]+4)}}
       else if(t<2||t+h>VH-2||(pl&&nPl>=cap)||((it.area||!(it.on&&it.slot))&&(l<2||l+w>VW-2)))show=false;
       if(show&&pl&&!isSel&&it.tier===3&&!qs){let nb=0;for(const q of plR)if(Math.abs((q[0]+q[2])/2-x)<95&&Math.abs((q[1]+q[3])/2-(t+h/2))<46)nb++;if(nb>=3)show=false}   // too many names hide the map: the rest stay as dots
-      if(show&&!isSel){const px=it.on?3:force?4:8,py=it.on?2:force?3:6,hit=q=>{for(const p of placed)if(q<p[2]+px&&q+w+px>p[0]&&t<p[3]+py&&t+h+py>p[1])return true;return false};
+      if(show&&!isSel){const px=it.on?3:open?4:10,py=it.on?2:open?3:8,hit=q=>{for(const p of placed)if(q<p[2]+px&&q+w+px>p[0]&&t<p[3]+py&&t+h+py>p[1])return true;return false};
         if(it.area){if(hit(l))show=false}
         else{const slots=[l,x-14,x-w+14];
           if(it.on){const q=slots[it.slot||0];if(q<2||q+w>VW-2||hit(q))show=false;else l=q}
-          else{let f=-1;for(let s=0;s<3;s++){const q=slots[s];if(q>=2&&q+w<=VW-2&&!hit(q)){l=q;it.slot=s;f=s;break}}if(f<0)show=false}}}
+          else{let f=-1;for(let s=0;s<(open?3:1);s++){const q=slots[s];if(q>=2&&q+w<=VW-2&&!hit(q)){l=q;it.slot=s;f=s;break}}if(f<0){show=false;if(!open)hadCool=true}}}}
       if(show&&isSel){v.set(it.L.x,it.L.gy,it.L.z).project(camera);const gy=(-v.y*.5+.5)*VH,gx2=(v.x*.5+.5)*VW;{const rp0=Math.max(14,(it.L.r||3)*VH/(.728*camera.position.distanceTo(it.pos))*.8),t2=gy-rp0*.45-h-8;if(it.L===sel&&t2<t&&t2>4)t=t2}const lh=Math.max(9,Math.min(400,gy-t-h)).toFixed(1)+'px';if(it.lh!==lh){it.lh=lh;it.el.style.setProperty('--lh',lh)}
         if(it.L===sel){const rp=Math.max(14,(it.L.r||3)*VH/(.728*camera.position.distanceTo(it.pos))*.8);placed.push([gx2-rp,t+h+2,gx2+rp,gy+rp*.4])}}
       if(show){if(pl){nPl++;plR.push([l,t,l+w,t+h])}placed.push([l,t,l+w,t+h]);it.rect=[l,t,l+w,t+h];const tr=`translate3d(${l.toFixed(2)}px,${t.toFixed(2)}px,0)`;if(it.tr!==tr){it.tr=tr;it.el.style.transform=tr}if(!it.area){const lx=Math.max(4,Math.min(w-4,x-l)).toFixed(1)+'px';if(it.lx!==lx){it.lx=lx;it.el.style.setProperty('--lx',lx)}}}}
@@ -1079,11 +1079,11 @@ function frame(now){
   if(hoverE&&now-hoverT>90){{const hl=labelAt(hoverE),hp=hl||(lastDot?null:pick(hoverE));canvas.style.cursor=hp||lastDot?'pointer':'';if(hov!==hp){dirty=true;if(hov)items[hov.i].el.classList.remove('hov');hov=hp;if(hov)items[hov.i].el.classList.add('hov');tint()}}hoverE=null;hoverT=now}
   const moved=lastP.distanceToSquared(camera.position)>1e-8||1-Math.abs(lastQ.dot(camera.quaternion))>1e-11;
   if(moved||fly)lastMove=now;
-  if(now-lastMove<1500||(!reduce&&(now-lastMove<30000||dirty)&&now-lastDraw>(now-lastMove>10000?66:31))||(reduce&&dirty)){   // ambient animation rests after 30 s without input
+  if(now-lastMove<1500||(!reduce&&(now-lastMove<30000||dirty||needDraw)&&now-lastDraw>(now-lastMove>10000?66:31))||(reduce&&(dirty||needDraw))||needDraw){   // ambient animation rests after 30 s without input
     if(now-lastMove<1500&&lastDraw&&now>4000&&slowN<90){slowT+=now-lastDraw;if(++slowN===90&&slowT/90>30&&renderer.getPixelRatio()>1){renderer.setPixelRatio(1);resize()}}
-    renderer.render(scene,camera);lastDraw=now}
+    renderer.render(scene,camera);lastDraw=now;needDraw=false}
   if(dirty||moved){layout(now,dirty);needOrder=true;lastP.copy(camera.position);lastQ.copy(camera.quaternion);dirty=false;lastLay=now;clusterDots();const top=view().el>1.2;if(top!==lastTop){lastTop=top;$('tilt').textContent=top?'3D':'2D';$('tilt').title=top?'Top-down view (switch to tilted)':'Tilted view (switch to top-down)'}const az=`rotate(${view().az.toFixed(4)}rad)`;if(az!==lastAz){lastAz=az;$('nord').style.transform=az}}
-  else if(hadCool&&now-lastLay>320){layout(now,true);needOrder=true;lastLay=now;clusterDots()}
+  else if(hadCool&&now-lastLay>350){layout(now,false,true);needOrder=true;lastLay=now;clusterDots()}
   if(needOrder&&now-lastMove>700&&now-lastLay>300)tabOrder();
   if(!frame.manual)requestAnimationFrame(frame)}
 requestAnimationFrame(frame);

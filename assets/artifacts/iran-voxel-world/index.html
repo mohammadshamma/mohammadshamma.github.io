@@ -10646,20 +10646,20 @@ onAtlasResize = resize; resize();
 
 const v = new THREE.Vector3(), pri = (it) => { const q = it.L ? PRI.indexOf(it.L.id) : -1; return q < 0 ? 99 : q; };
 const order = items.slice().sort((a, b) => (a.tier - b.tier) || (pri(a) - pri(b))), lastP = new THREE.Vector3(), lastQ = new THREE.Quaternion();
-let hudCache = null, hudAt = 0, hadCool = false, lastTop = null, lastAz = '';
-function layout(now, force) {
+let hudCache = null, hadCool = false, lastTop = null, lastAz = '';
+function layout(now, force, settle) {
+  const open = force || settle;
   hadCool = false;
-  if (force || !hudCache || now - hudAt > 200) {
+  if (force || !hudCache || (hintT && now - hintT <= 750)) {
     hudCache = []; const ar = app.getBoundingClientRect();
     for (const id of ['top', 'card', 'nav', 'hint']) {
       const e = $(id); if (e.hidden || (e.classList.contains('gone') && now - hintT > 650)) continue;
       const r = e.getBoundingClientRect(); if (!r.width) continue;
       hudCache.push([r.left - ar.left - 6, r.top - ar.top - 6, r.right - ar.left + 6, r.bottom - ar.top + 6]);
     }
-    hudAt = now;
   }
   const placed = hudCache.slice(), hud = hudCache;
-  order.sort((a, b) => (a.tier - b.tier) || ((b.on ? 1 : 0) - (a.on ? 1 : 0)) || (pri(a) - pri(b)));
+  order.sort((a, b) => (force ? 0 : (b.on ? 1 : 0) - (a.on ? 1 : 0)) || (a.tier - b.tier) || (pri(a) - pri(b)));
   const top2 = [sel, hov && hov !== sel ? hov : null].filter(Boolean).map((L) => items[L.i]), seq = [...top2, ...order.filter((o) => !top2.includes(o))], foc = document.activeElement; lastPlaced = placed;
   const qs = find.value.trim() ? new Set(shown) : null, cap = Math.max(8, Math.round(VW * VH / 46000)), plR = [], K = 2 * Math.tan(camera.fov * Math.PI / 360); let nPl = 0;
   for (const it of seq) {
@@ -10673,19 +10673,19 @@ function layout(now, force) {
     if (show && !it.area && it.L !== sel && it.L !== hov && occluded(it.pos)) show = false;
     const vis = show; if (far) show = false;
     const isSel = !it.area && (it.L === sel || it.L === hov);
-    if (show && !force && !it.on && !isSel && it.hideAt && now - it.hideAt < 300) { show = false; hadCool = true; }
+    if (show && !open && !it.on && !isSel && it.hideAt && now - it.hideAt < 650) { show = false; hadCool = true; }
     if (show) {
       const w = it.w, h = it.h; let l = x - w / 2, t = it.area ? y - h / 2 : y - h - 9;
       if (isSel) { l = Math.max(4, Math.min(VW - w - 4, l)); t = Math.max(4, Math.min(VH - h - 4, t)); for (const q of placed) if (l < q[2] && l + w > q[0] && t < q[3] && t + h > q[1]) { if (q[1] - h - 4 > 4) t = q[1] - h - 4; else l = Math.min(VW - w - 4, q[2] + 4); } }
       else if (t < 2 || t + h > VH - 2 || (pl && nPl >= cap) || ((it.area || !(it.on && it.slot)) && (l < 2 || l + w > VW - 2))) show = false;
       if (show && !isSel) {
-        const px = it.on ? 3 : force ? 4 : 8, py = it.on ? 2 : force ? 3 : 6;
+        const px = it.on ? 3 : open ? 4 : 10, py = it.on ? 2 : open ? 3 : 8;
         const hit = (q) => { for (const p of placed) if (q < p[2] + px && q + w + px > p[0] && t < p[3] + py && t + h + py > p[1]) return true; return false; };
         if (it.area) { if (hit(l)) show = false; }
         else {
           const slots = [l, x - 14, x - w + 14];
           if (it.on) { const q = slots[it.slot || 0]; if (q < 2 || q + w > VW - 2 || hit(q)) show = false; else l = q; }
-          else { let f = -1; for (let s = 0; s < 3; s++) { const q = slots[s]; if (q >= 2 && q + w <= VW - 2 && !hit(q)) { l = q; it.slot = s; f = s; break; } } if (f < 0) show = false; }
+          else { let f = -1; for (let s = 0; s < (open ? 3 : 1); s++) { const q = slots[s]; if (q >= 2 && q + w <= VW - 2 && !hit(q)) { l = q; it.slot = s; f = s; break; } } if (f < 0) { show = false; if (!open) hadCool = true; } }
         }
       }
       if (show && isSel) {
@@ -10782,8 +10782,8 @@ afterRender = (now) => {
     layout(now, dirty); needOrder = true; lastP.copy(camera.position); lastQ.copy(camera.quaternion); dirty = false; lastLay = now; clusterDots();
     const top = view().el > 1.2; if (top !== lastTop) { lastTop = top; $('tilt').textContent = top ? '3D' : '2D'; $('tilt').title = top ? 'Top-down view (switch to tilted)' : 'Tilted view (switch to top-down)'; }
     const az = `rotate(${view().az.toFixed(4)}rad)`; if (az !== lastAz) { lastAz = az; $('nord').style.transform = az; }
-  } else if (hadCool && now - lastLay > 320) {
-    layout(now, true); needOrder = true; lastLay = now; clusterDots();
+  } else if (hadCool && now - lastLay > 350) {
+    layout(now, false, true); needOrder = true; lastLay = now; clusterDots();
   }
   if (needOrder && now - lastMove > 700 && now - lastLay > 300) tabOrder();
 };
